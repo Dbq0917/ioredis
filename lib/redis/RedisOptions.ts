@@ -149,6 +149,10 @@ export interface CommonRedisOptions extends CommanderOptions {
   /**
    * When enabled, numbers returned by Redis will be converted to JavaScript strings instead of numbers.
    * This is necessary if you want to handle big numbers (above `Number.MAX_SAFE_INTEGER` === 2^53).
+   * Applies to every integer reply, including the `TTL`/`PTTL` sentinels
+   * `-1` (no expiration) and `-2` (no such key), which arrive as the strings
+   * `"-1"` / `"-2"`. Keep this option identical across primary and replica
+   * clients so reply shapes match on every connection.
    * @default false
    */
   stringNumbers?: boolean | undefined;
@@ -168,6 +172,10 @@ export interface CommonRedisOptions extends CommanderOptions {
    *   identical across both protocols.
    * - `"resp3"`: map replies arrive as plain objects (with string keys) and
    *   doubles as numbers.
+   *
+   * Use the same value on every client in a primary/replica setup. Mixing
+   * `"legacy"` and `"resp3"` makes the same key come back as different
+   * JavaScript types depending on which endpoint answers.
    *
    * @default "legacy"
    */

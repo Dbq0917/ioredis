@@ -754,6 +754,45 @@ hash values remain buffers, but hash field names are strings under either
 mapping. To receive hash field names as buffers, use the default `"legacy"`
 mapping together with a custom `hgetall` reply transformer like the one above.
 
+### Keeping replies identical across primary and read replicas
+
+When the same workload reads from a standalone primary and one or more read
+replicas, create every client with the same `protocol`/`replyMapping`/
+`stringNumbers` options. With the defaults (`protocol: 3`, `replyMapping: "legacy"`)
+a connection that negotiates RESP3 returns exactly the same JavaScript shapes
+as one that downgraded to RESP2, so the address is the only thing that changes:
+
+- Stored values are always strings or buffers. `GET price` on a value stored
+  as `"19.9"` returns the string `"19.9"` on every endpoint; Redis never
+  infers a numeric type from the content. Parse explicitly (`Number(value)`)
+  in application code when arithmetic is needed.
+- Floating-point replies such as `ZADD`/`ZSCORE` stay strings under
+  `"legacy"` (`"19.9"`), matching RESP2. Only the native `"resp3"` mapping
+  turns them into JS numbers.
+- Map replies stay flat `[key, value, ...]` arrays under `"legacy"` and only
+  become plain objects under `"resp3"`.
+
+Mixing a `"legacy"` client on one endpoint with a `"resp3"` client on another
+is the typical cause of the "same key, different type" failures (a value read
+as a string on one side and a number or object on the other). Pin one mapping
+across the whole connection pool.
+
+### TTL sentinel values
+
+`TTL`/`PTTL` use integer sentinels that must not be conflated:
+
+- `-1`: the key exists but has no associated expiration.
+- `-2`: the key does not exist.
+- any non-negative integer: the remaining lifetime (seconds for `TTL`,
+  milliseconds for `PTTL`).
+
+These are returned as JS numbers by default. Enabling `stringNumbers` renders
+every integer reply — including `-1` and `-2` — as a string, so comparisons
+must use the string form (`"-1"`, `"-2"`) consistently; the two values remain
+distinct either way. In a batch command (`MGET`, `HMGET`), an expired or
+missing element is a `null` kept in its original array position, so one stale
+key never shifts or corrupts the surrounding results.
+
 ## Monitor
 
 Redis supports the MONITOR command,
